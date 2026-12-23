@@ -2345,26 +2345,35 @@ export function fork(fn) {
 		e.fork_timing();
 	}
 
-	var batch = flushSync(() => {
-		var batch = Batch.ensure();
-		batch.is_fork = true;
+	/** @type {Batch | undefined} */
+	var created;
 
-		try {
-			in_real_world(() => {
-				batch_values = new Map();
-				view_cache = new Map();
-				view_batch = batch;
+	try {
+		var batch = flushSync(() => {
+			var batch = (created = Batch.ensure());
+			batch.is_fork = true;
 
-				fn();
-			});
-		} catch (error) {
-			batch.discard();
-			batch.deactivate();
-			throw error;
-		}
+			try {
+				in_real_world(() => {
+					batch_values = new Map();
+					view_cache = new Map();
+					view_batch = batch;
 
-		return batch;
-	});
+					fn();
+				});
+			} catch (error) {
+				batch.discard();
+				batch.deactivate();
+				throw error;
+			}
+
+			return batch;
+		});
+	} catch (error) {
+		// If something that the fork updates throws, the caller has no way to discard it
+		if (created?.linked) created.discard();
+		throw error;
+	}
 
 	var settled = batch.settled();
 	var committed = false;
