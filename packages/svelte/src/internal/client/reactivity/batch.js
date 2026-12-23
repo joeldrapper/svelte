@@ -455,6 +455,14 @@ export class Batch {
 	}
 
 	/**
+	 * Whether this batch selected `branch` (see `unskip_effect`)
+	 * @param {Effect} branch
+	 */
+	selects(branch) {
+		return this.#unskipped_branches?.has(branch) === true;
+	}
+
+	/**
 	 * Whether `effect` is inside a branch that this batch skips, i.e. doesn't exist in its view of the world
 	 * @param {Effect} effect
 	 */
@@ -2094,6 +2102,18 @@ function flush_queued_effects(effects, earlier_writes = null) {
 
 	eager_block_effects = null;
 	return earlier_writes;
+}
+
+/**
+ * Whether a batch that isn't a fork selected `branch`, which is offscreen, and will put it in the document
+ * @param {Effect} branch
+ */
+export function is_selected(branch) {
+	for (var batch = first_batch; batch !== null; batch = batch.next) {
+		if (!batch.is_fork && batch.selects(branch)) return true;
+	}
+
+	return false;
 }
 
 /**

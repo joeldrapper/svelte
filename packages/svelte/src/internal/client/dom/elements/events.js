@@ -1,3 +1,7 @@
+/** @import { Effect } from '#client' */
+import { EFFECT_OFFSCREEN, ROOT_EFFECT } from '#client/constants';
+import { async_mode_flag } from '../../../flags/index.js';
+import { is_selected } from '../../reactivity/batch.js';
 import { teardown } from '../../reactivity/effects.js';
 import { array_from, define_property } from '../../../shared/utils.js';
 import { is_passive_event } from '../../../../utils.js';
@@ -120,6 +124,19 @@ export function on(element, type, handler, options = {}) {
 }
 
 /**
+ * Whether `effect` is inside a branch that only exists in a fork
+ * @param {Effect | null} effect
+ */
+function is_in_fork(effect) {
+	// (what is mounted inside a branch has a target of its own, so stop there)
+	for (; effect !== null && (effect.f & ROOT_EFFECT) === 0; effect = effect.parent) {
+		if ((effect.f & EFFECT_OFFSCREEN) !== 0 && !is_selected(effect)) return true;
+	}
+
+	return false;
+}
+
+/**
  * @param {string} event_name
  * @param {Element} dom
  * @param {EventListener} [handler]
@@ -129,16 +146,31 @@ export function on(element, type, handler, options = {}) {
  */
 export function event(event_name, dom, handler, capture, passive) {
 	var options = { capture, passive };
-	var target_handler = create_event(event_name, dom, handler, options);
 
-	if (
-		// if there's a renderer we will never add to body, window or document.
+	// if there's a renderer we will never add to body, window or document.
+	var is_global =
 		current_renderer == null &&
 		(dom === document.body ||
 			// @ts-ignore
 			dom === window ||
 			// @ts-ignore
-			dom === document ||
+			dom === document);
+
+	if (async_mode_flag && is_global && handler) {
+		var effect = active_effect;
+		var original = handler;
+
+		// Content that only exists in a fork must not react to events
+		handler = /** @this {EventTarget} */ function (event) {
+			if (!is_in_fork(effect)) original.call(this, event);
+		};
+	}
+
+	var target_handler = create_event(event_name, dom, handler, options);
+
+	if (
+		is_global ||
+		(current_renderer == null &&
 			// Firefox has quirky behavior, it can happen that we still get "canplay" events when the element is already removed
 			dom instanceof HTMLMediaElement)
 	) {
