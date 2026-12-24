@@ -229,6 +229,9 @@ let uid = 1;
 /** @type {number | null} */
 let last_processed = null;
 
+/** How many times the view of a batch has become the active one */
+let activations = 0;
+
 /**
  * Monotonically increasing stamp for each `#resolve`/`#traverse` pass. Stored in `effect.wv`
  * on `BRANCH_EFFECT` and `ROOT_EFFECT` nodes instead of mutating status flags, so skipped, detached,
@@ -282,6 +285,9 @@ export class Batch {
 
 	/** @type {Map<Effect, ReturnType<typeof deferred<any>>> | null} */
 	async_deriveds = null;
+
+	/** The number of `activations` when this batch was created */
+	#created_after = activations;
 
 	/**
 	 * The current values (and their versions) of any sources that are updated in this batch,
@@ -670,8 +676,11 @@ export class Batch {
 		// A different batch view may apply, even when processing continues within the same flush.
 		teardown_context?.derived_cache?.clear();
 
-		if (async_mode_flag && this.started && last_processed !== this.id) {
-			// Since this batch last ran, reactions may have come to depend on its writes without it
+		if (
+			async_mode_flag &&
+			(this.started ? last_processed !== this.id : activations !== this.#created_after)
+		) {
+			// Since this batch last ran (or was created, if it hasn't run yet), reactions may have come to depend on its writes without it
 			// knowing (e.g. effects created by other batches), or have run in the view of other batches.
 			// Re-validate them in this batch's view — this only re-runs those that are out of date
 			this.#revalidate(this.current.keys());
@@ -1507,6 +1516,7 @@ export class Batch {
 	 * Make this the current batch, and its view of the world the active one
 	 */
 	activate() {
+		activations += 1;
 		current_batch = this;
 		view_batch = this;
 
